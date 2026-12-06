@@ -1,0 +1,365 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IRA Drawdown Visualizer</title>
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: a careful planner's ledger — calm, exact, no hype
+   IDEA: a printed annual ledger whose rows are written in one year at a time
+   PICTURE: the year-by-year march of balance bars until the account hits zero
+   COLOUR and TYPE: warm paper, slate ink, orange for taxes, green for growth; IBM Plex Sans + Mono
+   LAYOUT: inputs strip, then gross-up card beside the marching ledger, totals below */
+:root{color-scheme:light dark;--bg:light-dark(#F5F3EF,#15171B);--card:light-dark(#FFFFFF,#1D2026);--ink:light-dark(#1F2937,#E8E6E1);--mute:light-dark(#57534E,#A8A29E);--line:light-dark(#D6D3CD,#33373F);--soft:light-dark(#EDEAE4,#262A31);--bal:light-dark(#1F2937,#CBD5E1);--spend:light-dark(#C8B79A,#8A7A5E);--tax:light-dark(#EA580C,#FB923C);--state:light-dark(#9A3412,#FDBA74);--grow:light-dark(#15803D,#4ADE80);--loss:light-dark(#B91C1C,#F87171);--pen:light-dark(#7C3AED,#C4B5FD);--rmd:light-dark(#2563EB,#93C5FD);--bad:light-dark(#FEF2F2,#3A1D1D)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 'IBM Plex Sans',system-ui,sans-serif;overflow-x:clip}
+.mono{font-family:'IBM Plex Mono',ui-monospace,monospace}
+.wrap{max-width:1240px;margin:0 auto;padding:clamp(20px,3vw,40px) max(4vw,16px)}
+button,input,select{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--tax);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<style>
+h1{margin:0;font-size:clamp(28px,4vw,40px);line-height:1.08;letter-spacing:-.01em;text-wrap:balance}
+.sub{margin:6px 0 18px;color:var(--mute)}
+.inputs{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:flex;align-items:center;gap:8px;min-height:44px;padding:0 12px;background:var(--card);border:1px solid var(--line);border-radius:6px;color:var(--mute);font-size:14px}
+.chip input,.chip select{border:0;background:transparent;font-family:'IBM Plex Mono',monospace;font-weight:600;font-size:16px;color:var(--ink);padding:6px 0}
+.chip input[type=text]{width:7.5em}.chip input.sm{width:4em}
+.chip.tog{background:var(--ink);color:var(--bg);border-color:var(--ink);cursor:pointer;font-weight:600}
+.chip.tog input{width:18px;height:18px;margin:0;accent-color:var(--tax)}
+.chip.fixed{background:var(--soft)}
+</style>
+<h1 id="headline">Your IRA runs out at age —</h1>
+<p class="sub" id="subline">Colorado resident · federal + state income tax on every pre-tax dollar withdrawn</p>
+<form class="inputs" id="form" autocomplete="off">
+  <label class="chip">Starting balance <input type="text" id="bal" inputmode="numeric" value="$3,000,000"></label>
+  <label class="chip tog" id="togLbl"><input type="checkbox" id="pretax" checked> <span id="togTxt">Pre-tax dollars</span></label>
+  <label class="chip">Annual expenses <input type="text" id="exp" inputmode="numeric" value="$200,000"></label>
+  <label class="chip">Annual return <input type="text" class="sm" id="ret" inputmode="decimal" value="5.0"><span>%</span></label>
+  <label class="chip">Starting age <input type="text" class="sm" id="age" inputmode="numeric" value="62"></label>
+  <label class="chip">Filing <select id="fil"><option value="mfj">Married jointly</option><option value="single">Single</option></select></label>
+  <label class="chip">Expense inflation <input type="text" class="sm" id="inf" inputmode="decimal" value="0.0"><span>%</span></label>
+  <span class="chip fixed">Tax state <strong style="color:var(--ink)">Colorado</strong></span>
+</form>
+<style>
+.ans{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:12px;margin-top:14px}
+.an{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-left:0;border-radius:8px;padding:14px 16px;box-shadow:inset 0 3px 0 var(--k)}
+.an p{margin:0;font-size:13px;color:var(--mute)}
+.an b{display:block;font-family:'IBM Plex Mono',monospace;font-size:clamp(20px,2.4vw,26px);color:var(--ink);white-space:nowrap}
+.an small{display:block;font-size:12px;color:var(--mute);margin-top:2px;max-width:46ch}
+.an .rmdn{color:var(--rmd);font-weight:600}.an .rmdn:empty{display:none}
+.an button{min-height:44px;padding:0 14px;border-radius:6px;border:1px solid var(--line);background:var(--bg);font-weight:600;cursor:pointer}
+.an button:disabled{opacity:.45;cursor:default}
+</style>
+<div class="ans">
+  <div class="an" style="--k:var(--grow)"><div><p>After-tax spending per year, living off growth only</p><b id="aGrow">—</b><small id="aGrowS"></small><small class="rmdn" id="aGrowR"></small></div><button type="button" id="useGrow">Use this</button></div>
+  <div class="an" style="--k:var(--tax)"><div><p>After-tax spending per year, lasting to age 103</p><b id="a103">—</b><small id="a103S"></small><small class="rmdn" id="a103R"></small></div><button type="button" id="use103">Use this</button></div>
+</div>
+</div>
+
+<div class="wrap" style="padding-top:0">
+<style>
+.main{display:grid;grid-template-columns:minmax(0,400px) minmax(0,1fr);gap:32px;align-items:start}
+@media(max-width:900px){.main{grid-template-columns:minmax(0,1fr)}}
+.lbl{font-size:13px;font-weight:600;color:var(--mute);margin:0 0 10px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:20px}
+.rc{display:flex;justify-content:space-between;gap:12px;font-family:'IBM Plex Mono',monospace;font-size:15px;padding:3px 0;white-space:nowrap}
+.rc.sum{border-top:2px solid var(--ink);margin-top:6px;padding-top:8px;font-size:19px;font-weight:600}
+.stack{display:flex;height:34px;border-radius:5px;overflow:hidden;margin:16px 0 4px;background:var(--soft)}
+.stack div{transition:width .4s ease}
+.br{display:grid;grid-template-columns:40px minmax(0,1fr) 84px;gap:10px;align-items:center;font-size:13px;margin:7px 0}
+.br .t{height:12px;background:var(--soft);border-radius:3px;overflow:hidden}.br .t div{height:100%;background:var(--tax);transition:width .4s}
+.br span:last-child{text-align:right;font-family:'IBM Plex Mono',monospace;color:var(--mute)}
+.note{font-size:13px;color:var(--mute);margin:10px 0 0;line-height:1.5}
+</style>
+<div class="main">
+  <section class="card" aria-live="polite">
+    <p class="lbl" id="yrLbl">Year 1 · age 62</p>
+    <div id="receipt"></div>
+    <div class="stack" id="stackBar" aria-hidden="true"></div>
+    <p class="note" id="stackNote"></p>
+    <p class="lbl" style="margin-top:20px">Federal brackets this withdrawal fills</p>
+    <div id="brackets"></div>
+    <p class="note" id="coNote"></p>
+  </section>
+
+  <section>
+<style>
+.ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:14px}
+.btn{min-height:44px;padding:0 16px;border-radius:6px;border:1px solid var(--line);background:var(--card);font-weight:600;cursor:pointer}
+.btn.pri{background:var(--ink);color:var(--bg);border-color:var(--ink);min-width:96px}
+.ctl input[type=range]{flex:1 1 160px;accent-color:var(--tax);height:44px}
+.ctl select{min-height:44px;border:1px solid var(--line);border-radius:6px;background:var(--card);padding:0 8px}
+.gauge{margin-bottom:16px}
+.gauge .top{display:flex;justify-content:space-between;align-items:baseline;gap:12px;flex-wrap:wrap}
+.gauge .big{font-family:'IBM Plex Mono',monospace;font-size:clamp(24px,3.4vw,34px);font-weight:600;white-space:nowrap}
+.gauge .bar{height:16px;background:var(--soft);border-radius:8px;overflow:hidden;margin-top:6px}
+.gauge .bar div{height:100%;background:var(--bal);transition:width .45s ease,background .3s}
+.legend{display:flex;flex-wrap:wrap;gap:14px;font-size:13px;color:var(--mute);margin:0 0 8px}
+.legend i{display:inline-block;width:12px;height:12px;border-radius:3px;vertical-align:-1px;margin-right:6px}
+.ledger{background:var(--card);border:1px solid var(--line);border-radius:8px;max-height:560px;overflow-y:auto;scroll-behavior:smooth}
+.hd,.row{display:grid;grid-template-columns:44px minmax(0,1fr) 108px 96px 116px;gap:10px;align-items:center;padding:6px 12px}
+.haspen .hd,.haspen .row{grid-template-columns:44px minmax(0,1fr) 100px 88px 84px 112px}
+.pn,.hd .pn{display:none}.haspen .pn{display:block}.row .pn{color:var(--pen)}
+.hd{position:sticky;top:0;background:var(--soft);font-size:12px;font-weight:600;color:var(--mute);z-index:1}
+.hd span:nth-child(n+3),.row .n{text-align:right}
+.row{border-top:1px solid var(--soft);font-family:'IBM Plex Mono',monospace;font-size:13px;cursor:pointer;animation:in .35s ease}
+.row:hover{background:var(--soft)}.row.sel{box-shadow:inset 3px 0 0 var(--tax)}
+.row.dead{background:var(--bad)}
+.row .n{white-space:nowrap}.row .tx{color:var(--state)}
+.seg{display:flex;height:14px}.seg div{width:0;transition:width .5s ease}
+@keyframes in{from{opacity:0;transform:translateY(-4px)}to{opacity:1;transform:none}}
+@media(max-width:600px){.hd,.row,.haspen .hd,.haspen .row{grid-template-columns:36px minmax(0,1fr) 92px}.hd span:nth-child(3),.hd span:nth-child(4),.row .w,.row .tx,.haspen .pn{display:none}}
+.end{padding:14px 12px;font-weight:600;color:var(--loss);border-top:1px solid var(--line)}
+.end.ok{color:var(--grow)}
+</style>
+    <div class="ctl">
+      <button class="btn pri" id="play" type="button">Pause</button>
+      <button class="btn" id="step" type="button">Step</button>
+      <button class="btn" id="all" type="button">Show all</button>
+      <label class="mono" style="font-size:13px;color:var(--mute)">Speed
+        <select id="speed"><option value="1100">Slow</option><option value="600" selected>Normal</option><option value="250">Fast</option></select></label>
+      <input type="range" id="scrub" min="1" max="1" value="1" aria-label="Year">
+    </div>
+    <div class="gauge">
+      <div class="top"><span class="lbl" style="margin:0" id="gLbl">Balance at start of year</span><span class="big" id="gVal">$0</span></div>
+      <div class="bar"><div id="gBar" style="width:100%"></div></div>
+    </div>
+    <div class="legend"><span><i style="background:var(--bal)"></i>Carried forward</span><span><i style="background:var(--grow)"></i>Growth</span><span><i style="background:var(--loss)"></i>Market loss</span><span><i style="background:var(--spend)"></i>Spent on expenses</span><span><i style="background:var(--tax)"></i>Federal and Colorado tax</span><span id="rmdLeg" style="display:none"><i style="background:var(--rmd)"></i>Extra cash forced out by RMD (after tax)</span><span class="pn" id="penLeg"><i style="background:var(--pen)"></i>10% early-withdrawal penalty</span></div>
+    <div class="ledger" id="ledger"><div class="hd"><span>Age</span><span>Where the start-of-year balance went</span><span>Withdraw</span><span>Taxes</span><span class="pn">Penalty</span><span>End balance</span></div><div id="rows"></div></div>
+  </section>
+</div>
+</div>
+
+<div class="wrap" style="padding-top:8px">
+<style>
+.tots{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px}
+@media(max-width:420px){.tots{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.tot{border-top:2px solid var(--ink);padding-top:10px}
+.tot b{display:block;font-family:'IBM Plex Mono',monospace;font-size:clamp(20px,2.4vw,26px);white-space:nowrap}
+.tot span{font-size:13px;color:var(--mute)}
+details{margin-top:28px;font-size:14px;color:var(--mute)}
+details summary{cursor:pointer;font-weight:600;color:var(--ink);min-height:44px;display:flex;align-items:center}
+details li{margin:4px 0}
+</style>
+<div class="tots" id="tots"></div>
+<details>
+  <summary>How the math works</summary>
+  <ul>
+    <li>Each year the withdrawal comes out at the start of the year, and what's left grows (or shrinks) at the annual return.</li>
+    <li>Pre-tax: the tool solves for the gross withdrawal that leaves exactly your expenses after federal tax, Colorado tax and, before 59½ (modeled as age 59 and under), the 10% early-withdrawal penalty. Roth: withdrawals are tax-free and equal your expenses (assumes a qualified Roth).</li>
+    <li>Federal: 2026 brackets and standard deduction (MFJ $32,200, single $16,100), plus the age-65 extra deduction ($1,650 per spouse joint, $2,050 single) and the 2025–2028 senior deduction ($6,000 per person, reduced by 6% of income above $150,000 joint / $75,000 single). Married filers are assumed to be the same age. The IRA is assumed to be the only taxable income.</li>
+    <li>Colorado: flat 4.4% of federal taxable income, after the pension and annuity subtraction for IRA withdrawals: up to $20,000 at ages 55–64 and $24,000 at 65+, for the IRA owner.</li>
+    <li>"Living off growth only" is the most you can spend each year (after tax) while the balance never drops below where it started, through age 103. "Last to age 103" is the most you can spend while every year through 103 is fully funded. Both use your other inputs: return, taxes, penalty, filing status and inflation. "Use this" puts the amount into Annual expenses.</li>
+    <li>If you set an inflation rate, expenses and the federal brackets and deductions rise by it each year. The Colorado subtraction caps stay fixed.</li>
+    <li>RMDs (pre-tax only): they start at 75 if born 1960 or later, 73 if born 1951–1959, with birth year taken as 2026 minus starting age. Each year's RMD is the start-of-year balance divided by the IRS Uniform Lifetime Table divisor. When the RMD is more than you need, the app withdraws the RMD and pays tax on it all, and the after-tax extra cash leaves the IRA. That cash is assumed to be kept elsewhere and isn't tracked. The two spending figures show what you can spend; their blue note shows the first year an RMD would force out more.</li>
+    <li>Not modeled yet: Social Security or other income, and Medicare IRMAA surcharges. Returns are one steady rate for now. The engine takes a list of yearly returns, so a Monte Carlo with down years can plug in next.</li>
+    <li>This is a planning illustration, not tax advice.</li>
+  </ul>
+</details>
+<p style="font-size:14px;margin:18px 0 0"><a href="./?view=mobile" style="color:var(--state);font-weight:600">Switch to phone view</a></p>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const FED={
+  mfj:{sd:32200,add65:1650,people:2,ph:150000,br:[[24800,.10],[100800,.12],[211400,.22],[403550,.24],[512450,.32],[768700,.35],[Infinity,.37]]},
+  single:{sd:16100,add65:2050,people:1,ph:75000,br:[[12400,.10],[50400,.12],[105700,.22],[201775,.24],[256225,.32],[640600,.35],[Infinity,.37]]}
+};
+const CO_RATE=0.044, START_YEAR=2026, MAX_AGE=103;
+const usd=v=>(v<0?'−$':'$')+Math.round(Math.abs(v)).toLocaleString('en-US');
+const short=v=>Math.abs(v)>=1e6?'$'+(v/1e6).toFixed(2)+'M':usd(v);
+const num=s=>{const n=parseFloat(String(s).replace(/[^0-9.\-]/g,''));return isFinite(n)?n:0};
+
+// ---- Tax engine (Colorado only) ----
+function taxes(w,age,year,idx,status){
+  const s=FED[status];
+  const sd=(s.sd+(age>=65?s.add65*s.people:0))*idx;
+  const bonus=(age>=65&&year<=2028)?Math.max(0,6000*s.people-0.06*Math.max(0,w-s.ph)):0;
+  const ti=Math.max(0,w-sd-bonus);
+  let fed=0,lo=0;const fills=[];
+  for(const [hiRaw,r] of s.br){
+    const hi=hiRaw*idx, size=hi-lo, used=Math.max(0,Math.min(ti,hi)-lo);
+    fed+=used*r; fills.push({r,used,size}); lo=hi; if(ti<=hi) break;
+  }
+  const coSub=age>=55?Math.min(w,age>=65?24000:20000):0;
+  const co=Math.max(0,ti-coSub)*CO_RATE;
+  const pen=age<60?0.10*w:0;
+  return {fed,co,pen,total:fed+co+pen,ti,sd,bonus,coSub,fills};
+}
+function grossUp(net,age,year,idx,status){
+  let lo=net,hi=net*3;
+  for(let i=0;i<60;i++){const m=(lo+hi)/2;(m-taxes(m,age,year,idx,status).total<net)?lo=m:hi=m}
+  return hi;
+}
+const NOTAX={fed:0,co:0,pen:0,total:0,ti:0,sd:0,bonus:0,coSub:0,fills:[]};
+
+// Yearly returns: a steady rate now; a Monte Carlo will supply random sequences here.
+function returnSeries(p,n){return Array.from({length:n},()=>p.ret)}
+
+// IRS Uniform Lifetime Table (ages 72–103). RMD = prior Dec 31 balance ÷ divisor.
+const ULT={72:27.4,73:26.5,74:25.5,75:24.6,76:23.7,77:22.9,78:22.0,79:21.1,80:20.2,81:19.4,82:18.5,83:17.7,84:16.8,85:16.0,86:15.2,87:14.4,88:13.7,89:12.9,90:12.2,91:11.5,92:10.8,93:10.1,94:9.5,95:8.9,96:8.4,97:7.8,98:7.3,99:6.8,100:6.4,101:6.0,102:5.6,103:5.2};
+// SECURE 2.0: born 1960+ → 75; 1951–1959 → 73; earlier → 72. Birth year assumed = 2026 − starting age.
+function rmdAge(p){const b=START_YEAR-p.age;return b>=1960?75:b>=1951?73:72}
+function simulate(p,returns){
+  const rows=[];let bal=p.bal;const ra=rmdAge(p);
+  for(let i=0;p.age+i<=MAX_AGE&&bal>0.5;i++){
+    const age=p.age+i, year=START_YEAR+i, idx=(1+p.inf)**i, need=p.exp*idx, r=returns[i];
+    const g=p.pretax?grossUp(need,age,year,idx,p.fil):need;
+    let w,t,covered,short=0,rmd=0,rmdExtra=0,rmdCash=0;
+    // Start-of-year balance = prior Dec 31 balance, which is what the RMD is based on.
+    if(p.pretax&&!p.noRmd&&age>=ra&&ULT[age])rmd=bal/ULT[age];
+    if(bal>=g&&rmd>g){w=Math.min(bal,rmd);t=taxes(w,age,year,idx,p.fil);covered=need;rmdExtra=w-g;rmdCash=w-t.total-need}
+    else if(bal>=g){w=g;t=p.pretax?taxes(w,age,year,idx,p.fil):NOTAX;covered=need}
+    else{w=bal;t=p.pretax?taxes(w,age,year,idx,p.fil):NOTAX;covered=w-t.total;short=need-covered}
+    const left=bal-w, growth=left*r, end=left+growth;
+    rows.push({i,age,year,start:bal,need,g,w,t,covered,short,left,growth,end,r,rmd,rmdExtra,rmdCash});
+    bal=end;
+  }
+  return rows;
+}
+
+// ---- State ----
+let P,R,shown=0,sel=-1,timer=null,playing=true,scale=1;
+function read(){
+  return {bal:Math.max(0,num($('bal').value)),pretax:$('pretax').checked,exp:Math.max(0,num($('exp').value)),
+    ret:num($('ret').value)/100,age:Math.min(102,Math.max(18,Math.round(num($('age').value)||62))),fil:$('fil').value,inf:num($('inf').value)/100};
+}
+function save(){try{localStorage.setItem('iraDrawdown',JSON.stringify({bal:$('bal').value,pretax:$('pretax').checked,exp:$('exp').value,ret:$('ret').value,age:$('age').value,fil:$('fil').value,inf:$('inf').value}))}catch(e){}}
+function load(){try{const s=JSON.parse(localStorage.getItem('iraDrawdown')||'null');if(!s)return;for(const k of ['bal','exp','ret','age','fil','inf'])if(s[k]!=null)$(k).value=s[k];$('pretax').checked=!!s.pretax}catch(e){}}
+
+function run(){
+  P=read();
+  const est=MAX_AGE-P.age+1;
+  R=simulate(P,returnSeries(P,est));
+  scale=Math.max(1,...R.map(x=>x.start+Math.max(0,x.growth)));
+  $('togTxt').textContent=P.pretax?'Pre-tax dollars':'Roth dollars (box unchecked)';
+  P.pen=P.pretax&&P.age<60;
+  $('ledger').classList.toggle('haspen',P.pen);$('penLeg').style.display=P.pen?'inline':'';
+  const last=R[R.length-1], dead=last&&last.end<=0.5;
+  $('headline').textContent=!R.length?'Enter a starting balance':dead?`Your IRA runs out at age ${last.age}`:`Your IRA lasts past age ${MAX_AGE}`;
+  const full=R.filter(x=>!x.short).length;
+  $('subline').textContent=R.length?`${full} fully funded year${full===1?'':'s'}${dead&&last.short?`, then a ${usd(last.short)} shortfall at ${last.age}`:''}. ${P.pretax?`Year one withdrawal: ${usd(R[0].w)} to net ${usd(R[0].need)} after taxes.`:'Roth withdrawals are tax-free.'} Taxes figured for Colorado.`:'';
+  totals();answers();
+  $('scrub').max=Math.max(1,R.length);
+  $('rows').innerHTML='';shown=0;sel=-1;
+  playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+  if(!playing){reveal(R.length)}else{reveal(1)}
+  setPlay(playing);
+}
+// Largest yearly expense (after tax, in today's dollars) for which test(rows) holds.
+function maxSpend(test){
+  let lo=0,hi=Math.max(1,P.bal);
+  const ok=e=>{const q={...P,exp:e,noRmd:true};return test(simulate(q,returnSeries(q,MAX_AGE-P.age+1)))};
+  if(!P.bal||!ok(lo))return null;
+  for(let i=0;i<40;i++){const m=(lo+hi)/2;ok(m)?lo=m:hi=m}
+  return Math.floor(lo/100)*100;
+}
+function answers(){
+  const years=MAX_AGE-P.age+1, infl=P.inf?`, rising ${(P.inf*100).toFixed(1)}%/yr`:'';
+  // Growth only: every year's ending balance stays at or above the starting balance, through 103.
+  const g=P.ret>0?maxSpend(rows=>rows.length===years&&rows.every(x=>!x.short&&x.end>=P.bal-1)):null;
+  // Last to 103: every year through 103 is fully funded.
+  const a=maxSpend(rows=>rows.length===years&&rows.every(x=>!x.short));
+  const fx=(e)=>{const q={...P,exp:e,noRmd:true};const r=simulate(q,returnSeries(q,1))[0];return r?(P.pretax?`Before tax: ${usd(r.w)} withdrawn in year one`:`Withdraw ${usd(r.w)} in year one (Roth, no tax)`)+infl:''};
+  // With RMDs on, find the first year the RMD is more than this plan needs to withdraw.
+  const rx=(e,id)=>{const el=$(id);if(!e||!P.pretax){el.textContent='';return}
+    const q={...P,exp:e};const x=simulate(q,returnSeries(q,MAX_AGE-P.age+1)).find(r=>r.rmdExtra>0);
+    el.textContent=x?`RMD at ${x.age}: ${usd(x.w)} must come out, ${usd(x.rmdExtra)} more than the ${usd(x.g)} this plan needs. After tax that's ${usd(x.rmdCash)} extra cash that year.`:`RMDs never exceed this plan's withdrawals.`};
+  $('aGrow').textContent=g?usd(g)+' / yr':'$0';
+  $('aGrowS').textContent=g?fx(g)+'. Balance never drops below '+short(P.bal)+'.':P.ret>0?'Growth can’t cover any spending after taxes.':'Needs a positive return. At '+(P.ret*100).toFixed(1)+'% there’s no growth to live on.';
+  $('a103').textContent=a?usd(a)+' / yr':'$0';
+  $('a103S').textContent=a?fx(a)+'. Funds every year through 103.':'Not enough to fund to 103.';
+  rx(g,'aGrowR');rx(a,'a103R');
+  $('useGrow').disabled=!g;$('use103').disabled=!a;
+  $('useGrow').onclick=()=>{$('exp').value=usd(g);save();run()};
+  $('use103').onclick=()=>{$('exp').value=usd(a);save();run()};
+}
+function totals(){
+  const tax=R.reduce((a,x)=>a+x.t.fed+x.t.co,0), pens=R.reduce((a,x)=>a+x.t.pen,0), gr=R.reduce((a,x)=>a+x.growth,0), out=R.reduce((a,x)=>a+x.w,0);
+  const last=R[R.length-1];
+  const items=[[R.filter(x=>!x.short).length+' yrs','Years fully funded'],[usd(out),'Total withdrawn'],[usd(tax),P.pretax?'Lifetime federal + Colorado tax':'Lifetime taxes (Roth)'],[usd(gr),gr>=0?'Investment growth earned':'Investment losses']];
+  if(P.pen)items.splice(3,0,[usd(pens),'Early-withdrawal penalties']);
+  const rc=R.reduce((a,x)=>a+x.rmdCash,0);$('rmdLeg').style.display=rc?'inline':'none';
+  if(rc)items.push([usd(rc),'Extra RMD cash, after tax (kept outside the IRA)']);
+  if(last&&last.end>0.5)items[0]=[`${R.length}+ yrs`,`Still ${short(last.end)} left at ${MAX_AGE}`];
+  $('tots').innerHTML=items.map(([b,s])=>`<div class="tot"><b>${b}</b><span>${s}</span></div>`).join('');
+}
+
+function rowHTML(x){
+  const pc=v=>(Math.max(0,v)/scale*100).toFixed(2)+'%';
+  const carried=x.growth>=0?x.left:x.end, loss=x.growth<0?-x.growth:0, gain=Math.max(0,x.growth);
+  const spend=x.w-x.t.total-x.rmdCash;
+  const dead=x.end<=0.5;
+  return `<div class="row${dead?' dead':''}" data-i="${x.i}" role="button" tabindex="0" aria-label="Age ${x.age}">
+    <span>${x.age}</span>
+    <div class="seg" aria-hidden="true"><div data-w="${pc(carried)}" style="background:var(--bal)"></div><div data-w="${pc(gain)}" style="background:var(--grow)"></div><div data-w="${pc(loss)}" style="background:var(--loss)"></div><div data-w="${pc(spend)}" style="background:var(--spend)"></div><div data-w="${pc(x.t.fed+x.t.co)}" style="background:var(--tax)"></div><div data-w="${pc(x.t.pen)}" style="background:var(--pen)"></div><div data-w="${pc(x.rmdCash)}" style="background:var(--rmd)"></div></div>
+    <span class="n w"${x.rmdExtra?` style="color:var(--rmd);font-weight:600" title="RMD: ${usd(x.rmdExtra)} more than needed"`:''}>${x.rmdExtra?'RMD ':''}${usd(x.w)}</span><span class="n tx">${usd(x.t.fed+x.t.co)}</span><span class="n pn">${x.t.pen?usd(x.t.pen):"—"}</span><span class="n">${dead?'$0':usd(x.end)}</span></div>`;
+}
+function reveal(n){
+  n=Math.max(0,Math.min(R.length,n));
+  const box=$('rows');
+  while(box.children.length>n&&box.lastElementChild)box.lastElementChild.remove();
+  box.querySelector('.end')?.remove();
+  const frag=[];
+  for(let k=box.querySelectorAll('.row').length;k<n;k++)frag.push(rowHTML(R[k]));
+  if(frag.length){box.insertAdjacentHTML('beforeend',frag.join(''));
+    requestAnimationFrame(()=>requestAnimationFrame(()=>box.querySelectorAll('.seg div[data-w]').forEach(d=>{d.style.width=d.dataset.w;d.removeAttribute('data-w')})));}
+  shown=n;
+  if(n===R.length&&R.length){const last=R[n-1],ok=last.end>0.5;
+    box.insertAdjacentHTML('beforeend',`<div class="end${ok?' ok':''}">${ok?`Still ${usd(last.end)} left at age ${MAX_AGE}.`:`Funds exhausted at age ${last.age}.${last.short?` That year's withdrawal covers ${usd(last.covered)} of ${usd(last.need)} in expenses.`:''}`}</div>`);
+    stop();}
+  $('scrub').value=Math.max(1,n);
+  const led=$('ledger');led.scrollTop=led.scrollHeight;
+  detail(sel>=0&&sel<n?sel:n-1);
+}
+function detail(i){
+  const x=R[i];if(!x){$('receipt').innerHTML='';return}
+  document.querySelectorAll('.row.sel').forEach(e=>e.classList.remove('sel'));
+  document.querySelector(`.row[data-i="${i}"]`)?.classList.add('sel');
+  $('yrLbl').textContent=`Year ${x.i+1} · age ${x.age} · ${x.year}`;
+  const t=x.t, lines=[[x.short?'Expenses covered':'Expenses you need',usd(x.covered),'']];
+  if(P.pretax){lines.push(['+ Federal income tax',usd(t.fed),'var(--tax)'],['+ Colorado tax (4.4%)',usd(t.co),'var(--state)']);if(t.pen)lines.push(['+ 10% early-withdrawal penalty',usd(t.pen),'var(--pen)']);if(x.rmdExtra)lines.push(['+ Extra RMD cash (after tax)',usd(x.rmdCash),'var(--rmd)'])}
+  $('receipt').innerHTML=lines.map(([a,b,c])=>`<div class="rc" style="color:${c||'inherit'}"><span>${a}</span><span>${b}</span></div>`).join('')+`<div class="rc sum"><span>${x.rmdExtra?'Withdraw (RMD)':'Withdraw'}</span><span>${usd(x.w)}</span></div>`+(x.rmdExtra?`<p class="note" style="color:var(--rmd)">Your RMD at ${x.age} is ${usd(x.rmd)} (balance ÷ ${ULT[x.age]}). You only need ${usd(x.g)}, so the RMD forces out ${usd(x.rmdExtra)} more. After tax, ${usd(x.rmdCash)} is extra cash. It isn't spent; the app assumes you keep it outside the IRA (not tracked here).</p>`:x.rmd?`<p class="note">RMD at ${x.age}: ${usd(x.rmd)}. Your withdrawal already covers it.</p>`:'')+(x.short?`<p class="note" style="color:var(--loss)">Short ${usd(x.short)} of the ${usd(x.need)} needed.</p>`:'');
+  const pct=v=>x.w?(v/x.w*100):0;
+  $('stackBar').innerHTML=`<div style="width:${pct(x.covered)}%;background:var(--bal)"></div><div style="width:${pct(t.fed)}%;background:var(--tax)"></div><div style="width:${pct(t.co)}%;background:var(--state)"></div><div style="width:${pct(t.pen)}%;background:var(--pen)"></div><div style="width:${pct(x.rmdCash)}%;background:var(--rmd)"></div>`;
+  $('stackNote').textContent=P.pretax?`${pct(x.covered).toFixed(1)}% goes to spending, ${pct(t.fed+t.co).toFixed(1)}% to taxes${t.pen?`, ${pct(t.pen).toFixed(1)}% to the early-withdrawal penalty`:''}${x.rmdCash?`, ${pct(x.rmdCash).toFixed(1)}% is extra RMD cash`:''}.`:'Roth: 100% of the withdrawal goes to spending.';
+  $('brackets').innerHTML=P.pretax&&t.fills.length?t.fills.map(f=>`<div class="br"><span class="mono" style="font-weight:600">${Math.round(f.r*100)}%</span><div class="t"><div style="width:${isFinite(f.size)?Math.min(100,f.used/f.size*100):(f.used?100:0)}%"></div></div><span>${usd(f.used)}</span></div>`).join(''):`<p class="note">${P.pretax?'No federal taxable income this year.':'None. Qualified Roth withdrawals aren’t taxed.'}</p>`;
+  $('coNote').textContent=P.pretax?`Federal deductions: ${usd(t.sd+t.bonus)}${t.bonus?` (includes ${usd(t.bonus)} senior deduction)`:''}. Colorado subtracts ${usd(t.coSub)} of IRA income before its 4.4% tax${x.age<55?' (none under age 55)':''}.`:'';
+  $('gLbl').textContent=`Balance at start of age ${x.age}`;
+  $('gVal').textContent=usd(x.start);
+  $('gBar').style.width=(x.start/Math.max(1,R[0].start)*100).toFixed(1)+'%';
+  $('gBar').style.background=x.start<R[0].start*0.25?'var(--loss)':'var(--bal)';
+}
+
+function tick(){if(shown<R.length)reveal(shown+1);else stop()}
+function setPlay(on){playing=on;clearInterval(timer);timer=null;$('play').textContent=on?'Pause':(shown>=R.length?'Replay':'Play');if(on)timer=setInterval(tick,+$('speed').value)}
+function stop(){setPlay(false)}
+
+$('play').addEventListener('click',()=>{if(shown>=R.length){$('rows').innerHTML='';sel=-1;reveal(1)}setPlay(!playing)});
+$('step').addEventListener('click',()=>{stop();sel=-1;if(shown>=R.length){$('rows').innerHTML='';reveal(1)}else reveal(shown+1);setPlay(false)});
+$('all').addEventListener('click',()=>{stop();sel=-1;reveal(R.length)});
+$('speed').addEventListener('change',()=>{if(playing)setPlay(true)});
+$('scrub').addEventListener('input',e=>{stop();sel=-1;reveal(+e.target.value)});
+$('rows').addEventListener('click',e=>{const r=e.target.closest('.row');if(r){sel=+r.dataset.i;detail(sel)}});
+$('rows').addEventListener('keydown',e=>{const r=e.target.closest('.row');if(r&&(e.key==='Enter'||e.key===' ')){e.preventDefault();sel=+r.dataset.i;detail(sel)}});
+let deb;
+$('form').addEventListener('input',()=>{clearTimeout(deb);deb=setTimeout(()=>{save();run()},350)});
+$('form').addEventListener('submit',e=>e.preventDefault());
+for(const id of ['bal','exp'])$(id).addEventListener('blur',e=>{const v=num(e.target.value);e.target.value=usd(v)});
+
+load();run();
+}
+</script>
+</body>
+</html>

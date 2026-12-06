@@ -1,0 +1,36 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>IRA Drawdown Visualizer</title>
+<link rel="icon" href="favicon.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<script>
+// Picks the phone or laptop version.
+// 1) ?view=mobile or ?view=desktop forces a version and remembers the choice.
+// 2) Otherwise a remembered choice wins.
+// 3) Otherwise: phones (iPhone, Android phones, small touch screens) get mobile; laptops, desktops and iPads get desktop.
+(function(){
+  var q=new URLSearchParams(location.search).get('view'), pick=null;
+  try{
+    if(q==='mobile'||q==='desktop'){localStorage.setItem('iraView',q);pick=q}
+    else if(q==='auto'){localStorage.removeItem('iraView')}
+    else pick=localStorage.getItem('iraView');
+  }catch(e){if(q==='mobile'||q==='desktop')pick=q}
+  if(!pick){
+    var ua=navigator.userAgent||'';
+    var phoneUA=/iPhone|iPod|Android.+Mobile|Windows Phone|BlackBerry|Opera Mini|IEMobile/i.test(ua);
+    var smallTouch=window.matchMedia&&matchMedia('(pointer:coarse)').matches&&Math.min(screen.width,screen.height)<600;
+    pick=(phoneUA||smallTouch)?'mobile':'desktop';
+  }
+  location.replace((pick==='mobile'?'mobile.html':'desktop.html')+location.hash);
+})();
+</script>
+<style>body{margin:0;font:16px/1.5 system-ui,sans-serif;background:#F5F3EF;color:#1F2937;display:grid;place-items:center;min-height:100vh;text-align:center;padding:24px}a{color:#9A3412;font-weight:600}</style>
+</head>
+<body>
+<p>Opening the IRA Drawdown Visualizer…<br>
+<a href="mobile.html">Phone version</a> · <a href="desktop.html">Laptop version</a></p>
+</body>
+</html>
